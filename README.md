@@ -43,7 +43,19 @@ pip install -e ".[dev]"
 
 ## Usage
 
-### Run Reconciliation
+### Run Web Dashboard UI
+
+Launch the local FastAPI web workbench:
+
+```bash
+python -m recon_checker.web --host 127.0.0.1 --port 8000
+# or via installed console script:
+recon-checker-ui
+```
+
+Then open `http://127.0.0.1:8000` in your browser to upload files (or run the 10k sample dataset in one click), inspect the Variance Bridge, Count Proof, `C1`–`C8` Controls Matrix, and exception tables, and download `.xlsx`, `.csv`, and `.log` artifacts.
+
+### Run Reconciliation (CLI)
 
 ```bash
 python -m recon_checker \

@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reconciliation Checker — Audit &amp; Controls Workbench</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div class="brand-mark" aria-hidden="true">RC</div>
+      <div class="brand-text">
+        <span class="brand-title">Reconciliation Checker</span>
+        <span class="brand-subtitle">Audit Controls &amp; Variance Workbench</span>
+      </div>
+      <span id="versionBadge" class="pill pill-muted">v1.0.0</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="btnTopSample" class="btn btn-secondary btn-sm" type="button">
+        Load 10k Sample
+      </button>
+      <button id="btnHistory" class="btn btn-ghost btn-sm" type="button">
+        Run History <span id="historyCount" class="count-badge">0</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left Configuration Sidebar -->
+    <aside class="sidebar">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>1. Input Datasets</h2>
+          <button id="btnUseSample" class="link-btn" type="button">Use sample CSVs</button>
+        </div>
+
+        <div id="sampleBanner" class="sample-banner hidden">
+          <div>
+            <strong>Sample mode active</strong>
+            <div class="muted small">ledger_sample.csv vs bank_sample.csv</div>
+          </div>
+          <button id="btnClearSample" class="link-btn" type="button">Switch to upload</button>
+        </div>
+
+        <div id="uploadGroup" class="upload-group">
+          <div class="dropzone" id="sourceDropzone" tabindex="0">
+            <input type="file" id="sourceFileInput" accept=".csv,.xlsx,.xlsm" hidden />
+            <div class="dropzone-label">Source Dataset (Ledger)</div>
+            <div id="sourceFileName" class="dropzone-meta">Drop .csv or .xlsx, or click to browse</div>
+            <div id="sourceColsPreview" class="chip-row"></div>
+          </div>
+
+          <div class="dropzone" id="targetDropzone" tabindex="0">
+            <input type="file" id="targetFileInput" accept=".csv,.xlsx,.xlsm" hidden />
+            <div class="dropzone-label">Target Dataset (Bank / Statement)</div>
+            <div id="targetFileName" class="dropzone-meta">Drop .csv or .xlsx, or click to browse</div>
+            <div id="targetColsPreview" class="chip-row"></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>2. Matching &amp; Controls Config</h2>
+          <div class="segmented" role="tablist">
+            <button id="modeBuilderBtn" class="seg-btn active" type="button">Builder</button>
+            <button id="modeYamlBtn" class="seg-btn" type="button">YAML</button>
+          </div>
+        </div>
+
+        <div id="builderPane" class="builder-pane">
+          <div class="field">
+            <label for="cfgKeys">Matching Keys (comma-separated, post-mapping)</label>
+            <input id="cfgKeys" type="text" placeholder="transaction_id, date" />
+          </div>
+
+          <div class="field-grid-2">
+            <div class="field">
+              <label for="cfgAmtSrc">Source Amount Col</label>
+              <input id="cfgAmtSrc" type="text" placeholder="ledger_amount" />
+            </div>
+            <div class="field">
+              <label for="cfgAmtTgt">Target Amount Col</label>
+              <input id="cfgAmtTgt" type="text" placeholder="statement_amount" />
+            </div>
+          </div>
+
+          <div class="field-grid-2">
+            <div class="field">
+              <label for="cfgDateSrc">Source Date Col</label>
+              <input id="cfgDateSrc" type="text" placeholder="txn_date (optional)" />
+            </div>
+            <div class="field">
+              <label for="cfgDateTgt">Target Date Col</label>
+              <input id="cfgDateTgt" type="text" placeholder="posting_date (optional)" />
+            </div>
+          </div>
+
+          <div class="field-grid-3">
+            <div class="field">
+              <label for="cfgTolerance">Tolerance</label>
+              <input id="cfgTolerance" type="number" step="0.0001" min="0" value="0.01" />
+            </div>
+            <div class="field">
+              <label for="cfgDecSep">Decimal</label>
+              <input id="cfgDecSep" type="text" maxlength="1" value="." />
+            </div>
+            <div class="field">
+              <label for="cfgThouSep">Thousands</label>
+              <input id="cfgThouSep" type="text" maxlength="1" value="," />
+            </div>
+          </div>
+
+          <div class="field-grid-2">
+            <div class="field">
+              <label for="cfgMaxUnmatched">Warn Unmatched %</label>
+              <input id="cfgMaxUnmatched" type="number" step="0.01" min="0" max="100" placeholder="Strict (none)" />
+            </div>
+            <div class="field">
+              <label for="cfgMaxMismatch">Warn Mismatch %</label>
+              <input id="cfgMaxMismatch" type="number" step="0.01" min="0" max="100" placeholder="Strict (none)" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Critical Controls (Failure Sets Exit Code 1)</label>
+            <div id="criticalControlsGroup" class="crit-grid"></div>
+          </div>
+        </div>
+
+        <div id="yamlPane" class="yaml-pane hidden">
+          <textarea id="cfgYamlEditor" spellcheck="false" rows="15"></textarea>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>3. Execution Options</h2>
+        </div>
+
+        <div class="field">
+          <label for="expectedShaInput">Expected Source SHA-256 (Optional C8 Check)</label>
+          <input id="expectedShaInput" type="text" class="mono" placeholder="64-char hex digest..." />
+        </div>
+
+        <label class="checkbox-row">
+          <input id="noMatchedCheck" type="checkbox" />
+          <span>Omit <code>Matched</code> sheet/CSV (fast mode for 1M+ rows)</span>
+        </label>
+
+        <div id="errorAlert" class="alert-error hidden"></div>
+
+        <button id="btnRunRecon" class="btn btn-primary btn-block" type="button">
+          <span id="runBtnSpinner" class="spinner hidden"></span>
+          <span id="runBtnLabel">Execute Reconciliation</span>
+        </button>
+      </section>
+    </aside>
+
+    <!-- Main Analytical Dashboard -->
+    <section class="content">
+      <!-- Empty Onboarding State -->
+      <div id="emptyState" class="empty-state">
+        <div class="empty-badge">Audit-Ready Financial Reconciliation</div>
+        <h1>Verify Ledgers, Statements &amp; Controls in One Pass</h1>
+        <p>
+          Upload source and target datasets (<code>.csv</code> or <code>.xlsx</code>), configure composite keys and tolerances,
+          and generate an exact Variance Bridge, Count Proof, and <code>C1</code>–<code>C8</code> Controls Report.
+        </p>
+        <div class="empty-actions">
+          <button id="btnHeroSample" class="btn btn-primary" type="button">
+            Run 10,000-Row Sample Reconciliation
+          </button>
+        </div>
+        <div class="feature-grid">
+          <div class="feature-card">
+            <div class="feature-title">8 Automated Controls</div>
+            <div class="feature-desc">C1–C8 cover count, control total, null keys, invalid amounts, duplicates, unmatched %, TRUE_MISMATCH %, and SHA-256 integrity.</div>
+          </div>
+          <div class="feature-card">
+            <div class="feature-title">Zero-Residual Variance Bridge</div>
+            <div class="feature-desc">Every cent between Source Total and Target Total is decomposed across missing, mismatch, duplicate, tolerance, and DQ items.</div>
+          </div>
+          <div class="feature-card">
+            <div class="feature-title">Export-Safe Evidence</div>
+            <div class="feature-desc">Download formula-sanitized Excel workbooks, per-category CSVs, and SHA-256-hashed JSON audit logs.</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Active Results Dashboard -->
+      <div id="resultsView" class="results-view hidden">
+        <!-- Executive Banner -->
+        <div id="statusBanner" class="status-banner">
+          <div class="status-banner-left">
+            <span id="overallStatusBadge" class="status-pill status-fail">FAIL</span>
+            <div>
+              <div class="banner-title">
+                Reconciliation Complete
+                <span id="exitCodeBadge" class="pill pill-muted mono">EXIT 1</span>
+              </div>
+              <div id="bannerMeta" class="banner-meta mono">Run ID: —</div>
+            </div>
+          </div>
+          <div class="banner-downloads">
+            <a id="dlExcelBtn" class="btn btn-primary btn-sm" href="#" download>Download Excel (.xlsx)</a>
+            <a id="dlAuditBtn" class="btn btn-secondary btn-sm" href="#" download>Audit Log (.log)</a>
+            <div class="dropdown">
+              <button id="btnCsvMenu" class="btn btn-secondary btn-sm" type="button">CSV Exports &#9662;</button>
+              <div id="csvMenuList" class="dropdown-menu hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPI Strip -->
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Matched (Within Tol)</div>
+            <div id="kpiMatched" class="kpi-value">0</div>
+            <div id="kpiMatchRate" class="kpi-sub">0.00% match rate</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">True Mismatches (C7)</div>
+            <div id="kpiTrueMismatch" class="kpi-value text-danger">0</div>
+            <div id="kpiDupAffected" class="kpi-sub">0 duplicate-affected</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Missing Records</div>
+            <div id="kpiMissingTotal" class="kpi-value">0</div>
+            <div id="kpiMissingSplit" class="kpi-sub">0 target / 0 source</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Duplicate Rows (C5)</div>
+            <div id="kpiDuplicates" class="kpi-value">0</div>
+            <div id="kpiDupKeys" class="kpi-sub">0 distinct keys</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Data Quality (C3/C4)</div>
+            <div id="kpiDqRows" class="kpi-value">0</div>
+            <div id="kpiDqSplit" class="kpi-sub">0 null / 0 bad amt</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Control Total Diff</div>
+            <div id="kpiTotalDiff" class="kpi-value">0.00</div>
+            <div id="kpiResidual" class="kpi-sub">Residual: 0.00</div>
+          </div>
+        </div>
+
+        <!-- Executive Dashboard Charts Row -->
+        <div class="charts-grid-3">
+          <section class="card">
+            <div class="card-header">
+              <h3>Outcome Distribution</h3>
+              <span class="muted small">Click item to inspect</span>
+            </div>
+            <div id="outcomeDonutBox" class="donut-widget"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h3>Control Health Scorecard</h3>
+              <span id="controlPassRatePill" class="pill pill-muted mono">—</span>
+            </div>
+            <div id="controlScorecardBox" class="scorecard-widget"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h3>Mismatch Magnitude Buckets</h3>
+              <span class="muted small">By |Amount Diff|</span>
+            </div>
+            <div id="mismatchBucketsBox" class="buckets-widget"></div>
+          </section>
+        </div>
+
+        <!-- Daily Volume Trend + Top Variance Drivers -->
+        <div class="two-col-grid">
+          <section class="card">
+            <div class="card-header">
+              <h3>Daily Volume &amp; Exception Activity</h3>
+              <span id="dailyVolumeSpan" class="muted small">By transaction date</span>
+            </div>
+            <div id="dailyVolumeChartBox" class="trend-widget"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h3>Top Variance Drivers (Largest Exceptions)</h3>
+              <span class="muted small">Click row to drill down</span>
+            </div>
+            <div id="topVariancesBox" class="drivers-widget"></div>
+          </section>
+        </div>
+
+        <!-- Controls Matrix -->
+        <section class="card">
+          <div class="card-header">
+            <h3>Automated Audit Controls (C1–C8)</h3>
+            <span class="muted small">Critical failures trigger Exit Code 1</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table controls-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Control</th>
+                  <th>Criticality</th>
+                  <th>Status</th>
+                  <th>Details</th>
+                </tr>
+              </thead>
+              <tbody id="controlsTableBody"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Variance Bridge + Count Proof & Telemetry -->
+        <div class="two-col-grid">
+          <section class="card">
+            <div class="card-header">
+              <h3>Variance Bridge (Source &minus; Target)</h3>
+              <span id="residualBadge" class="pill pill-pass mono">Residual: 0.00</span>
+            </div>
+            <div id="varianceBridgeBody" class="bridge-list"></div>
+          </section>
+
+          <section class="card">
+            <div class="card-header">
+              <h3>Count Proof &amp; Execution Telemetry</h3>
+              <span id="telemetryTimingBadge" class="pill pill-muted mono">—</span>
+            </div>
+            <div id="countProofBody" class="count-proof-box"></div>
+            <div class="telemetry-divider"></div>
+            <div id="stageTimingsBody" class="stage-timings"></div>
+            <div class="telemetry-divider"></div>
+            <div id="hashesBody" class="hashes-box"></div>
+          </section>
+        </div>
+
+        <!-- Exception Explorer -->
+        <section class="card">
+          <div class="card-header explorer-header">
+            <div class="tab-bar" id="exceptionTabs">
+              <button class="tab-btn active" data-tab="amount_mismatches" type="button">
+                Amount Mismatches <span id="badge_amount_mismatches" class="tab-count">0</span>
+              </button>
+              <button class="tab-btn" data-tab="missing_in_target" type="button">
+                Missing in Target <span id="badge_missing_in_target" class="tab-count">0</span>
+              </button>
+              <button class="tab-btn" data-tab="missing_in_source" type="button">
+                Missing in Source <span id="badge_missing_in_source" class="tab-count">0</span>
+              </button>
+              <button class="tab-btn" data-tab="duplicates" type="button">
+                Duplicates <span id="badge_duplicates" class="tab-count">0</span>
+              </button>
+              <button class="tab-btn" data-tab="data_quality" type="button">
+                Data Quality <span id="badge_data_quality" class="tab-count">0</span>
+              </button>
+              <button class="tab-btn" data-tab="matched" type="button">
+                Matched Sample <span id="badge_matched" class="tab-count">0</span>
+              </button>
+            </div>
+            <div class="explorer-controls">
+              <div id="rootCauseFilterGroup" class="segmented">
+                <button class="seg-btn active" data-rc="ALL" type="button">All</button>
+                <button class="seg-btn" data-rc="TRUE_MISMATCH" type="button">TRUE_MISMATCH</button>
+                <button class="seg-btn" data-rc="DUPLICATE_AFFECTED" type="button">DUPLICATE_AFFECTED</button>
+              </div>
+              <input id="tableSearchInput" class="search-input" type="search" placeholder="Filter visible rows..." />
+              <a id="tabDownloadCsv" class="btn btn-secondary btn-sm" href="#" download>CSV</a>
+            </div>
+          </div>
+
+          <div id="previewTruncateNote" class="truncate-note hidden"></div>
+          <div class="table-wrap explorer-table-wrap">
+            <table class="data-table">
+              <thead id="explorerHead"></thead>
+              <tbody id="explorerBody"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <!-- Run History Drawer -->
+  <div id="historyDrawer" class="drawer hidden">
+    <div class="drawer-backdrop" id="drawerBackdrop"></div>
+    <div class="drawer-panel">
+      <div class="drawer-header">
+        <h3>Recent Reconciliation Runs</h3>
+        <button id="btnCloseDrawer" class="btn btn-ghost btn-sm" type="button">&times;</button>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

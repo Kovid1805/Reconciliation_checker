@@ -12,11 +12,15 @@ dependencies = [
     "pandas>=2.0.0",
     "openpyxl>=3.1.0",
     "PyYAML>=6.0",
+    "fastapi>=0.110.0",
+    "uvicorn>=0.27.0",
+    "python-multipart>=0.0.9",
 ]
 
 [project.optional-dependencies]
 dev = [
     "pytest>=7.4.0",
+    "httpx>=0.27.0",
     "ruff>=0.4.0",
     "mypy>=1.8.0",
     "types-PyYAML>=6.0",
@@ -24,9 +28,13 @@ dev = [
 
 [project.scripts]
 recon-checker = "recon_checker.cli:main"
+recon-checker-ui = "recon_checker.web:main"
 
 [tool.setuptools.packages.find]
 include = ["recon_checker*"]
+
+[tool.setuptools.package-data]
+recon_checker = ["static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
