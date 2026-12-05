@@ -176,3 +176,5 @@ Core reconciliation (`load` + `normalize` + `reconcile` + `controls`) finishes i
    - Both datasets are materialized in memory after chunked CSV loading; peak memory for 2M total rows is ~1.3–1.5 GB. Very large datasets (>10M rows) would require external/out-of-core sorting or DuckDB/Polars.
    - `CR`/`DR` parsing assumes standard accounting convention (`DR` $\rightarrow$ negative, `CR` $\rightarrow$ positive).
    - Excel `.xlsx` input uses `openpyxl` via `pandas.read_excel`, which is suited for moderate workbooks rather than 1M-row `.xlsx` inputs.
+#   P r o j e c t - 2  
+ 
