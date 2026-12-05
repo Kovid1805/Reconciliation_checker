@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reconciliation Checker — Audit &amp; Controls Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4ed8'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='14' fill='white'%3ERC%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -17,8 +18,11 @@
       <span id="versionBadge" class="pill pill-muted">v1.0.0</span>
     </div>
     <div class="topbar-actions">
+      <button id="btnTopClean" class="btn btn-secondary btn-sm" type="button">
+        Clean Sample (PASS)
+      </button>
       <button id="btnTopSample" class="btn btn-secondary btn-sm" type="button">
-        Load 10k Sample
+        Exception Demo (Faults)
       </button>
       <button id="btnHistory" class="btn btn-ghost btn-sm" type="button">
         Run History <span id="historyCount" class="count-badge">0</span>
@@ -37,8 +41,8 @@
 
         <div id="sampleBanner" class="sample-banner hidden">
           <div>
-            <strong>Sample mode active</strong>
-            <div class="muted small">ledger_sample.csv vs bank_sample.csv</div>
+            <strong id="sampleBannerTitle">Sample mode active</strong>
+            <div id="sampleBannerSub" class="muted small">ledger_sample.csv vs bank_sample.csv</div>
           </div>
           <button id="btnClearSample" class="link-btn" type="button">Switch to upload</button>
         </div>
@@ -145,8 +149,8 @@
         </div>
 
         <label class="checkbox-row">
-          <input id="noMatchedCheck" type="checkbox" />
-          <span>Omit <code>Matched</code> sheet/CSV (fast mode for 1M+ rows)</span>
+          <input id="noMatchedCheck" type="checkbox" checked />
+          <span>Fast export: omit full <code>Matched</code> tab in Excel/CSV (preview still shown)</span>
         </label>
 
         <div id="errorAlert" class="alert-error hidden"></div>
@@ -169,8 +173,11 @@
           and generate an exact Variance Bridge, Count Proof, and <code>C1</code>–<code>C8</code> Controls Report.
         </p>
         <div class="empty-actions">
-          <button id="btnHeroSample" class="btn btn-primary" type="button">
-            Run 10,000-Row Sample Reconciliation
+          <button id="btnHeroClean" class="btn btn-primary" type="button">
+            Run Clean 10k Sample (All PASS)
+          </button>
+          <button id="btnHeroSample" class="btn btn-secondary" type="button">
+            Run Fault-Injected Demo (10k Exceptions)
           </button>
         </div>
         <div class="feature-grid">
@@ -197,9 +204,10 @@
             <span id="overallStatusBadge" class="status-pill status-fail">FAIL</span>
             <div>
               <div class="banner-title">
-                Reconciliation Complete
+                <span id="bannerHeading">Reconciliation Complete</span>
                 <span id="exitCodeBadge" class="pill pill-muted mono">EXIT 1</span>
               </div>
+              <div id="bannerExplanation" class="banner-explain"></div>
               <div id="bannerMeta" class="banner-meta mono">Run ID: —</div>
             </div>
           </div>
@@ -379,6 +387,7 @@
               <tbody id="explorerBody"></tbody>
             </table>
           </div>
+          <div id="explorerPagination" class="pagination-bar"></div>
         </section>
       </div>
     </section>

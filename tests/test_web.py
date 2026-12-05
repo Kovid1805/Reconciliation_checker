@@ -76,7 +76,8 @@ tolerance: 0.01
 
 def test_web_reconcile_sample_mode_and_errors(tmp_path: Path) -> None:
     sample_dir = tmp_path / "sample"
-    generate_datasets(sample_dir, num_rows=900, seed=7)
+    generate_datasets(sample_dir, num_rows=900, seed=7, inject_issues=True)
+    generate_datasets(sample_dir, num_rows=900, seed=7, inject_issues=False)
 
     repo_cfg = Path(__file__).resolve().parent.parent / "config.example.yaml"
     app = create_app(
@@ -89,6 +90,22 @@ def test_web_reconcile_sample_mode_and_errors(tmp_path: Path) -> None:
     hdr_resp = client.post("/api/inspect-headers", data={"use_sample": "true"})
     assert hdr_resp.status_code == 200
     assert "txn_id" in hdr_resp.json()["source_columns"]
+
+    # Clean sample preset -> PASS (exit code 0)
+    clean_resp = client.post(
+        "/api/reconcile",
+        data={
+            "use_sample": "true",
+            "sample_variant": "clean",
+            "config_yaml": repo_cfg.read_text(encoding="utf-8"),
+            "no_matched_sheet": "true",
+        },
+    )
+    assert clean_resp.status_code == 200
+    clean_data = clean_resp.json()
+    assert clean_data["overall_status"] == "PASS"
+    assert clean_data["exit_code"] == 0
+    assert len(clean_data["previews"]["matched"]["rows"]) > 0
 
     resp = client.post(
         "/api/reconcile",

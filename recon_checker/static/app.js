@@ -6,6 +6,7 @@
 
   const state = {
     useSample: false,
+    sampleVariant: "clean",
     sourceFile: null,
     targetFile: null,
     configMode: "builder",
@@ -13,6 +14,8 @@
     activeTab: "amount_mismatches",
     rootCauseFilter: "ALL",
     searchText: "",
+    page: 1,
+    pageSize: 25,
     currentRun: null,
     baseYamlTemplate: "",
     columnMappings: { source: {}, target: {} },
@@ -213,6 +216,7 @@
     const form = new FormData();
     if (state.useSample) {
       form.append("use_sample", "true");
+      form.append("sample_variant", state.sampleVariant);
     } else {
       if (side === "source" && state.sourceFile) form.append("source_file", state.sourceFile);
       if (side === "target" && state.targetFile) form.append("target_file", state.targetFile);
@@ -259,13 +263,23 @@
     });
   }
 
-  function setSampleMode(enabled) {
+  function setSampleMode(enabled, variant = state.sampleVariant) {
     state.useSample = enabled;
+    state.sampleVariant = variant;
     el("sampleBanner").classList.toggle("hidden", !enabled);
     el("uploadGroup").classList.toggle("hidden", enabled);
+    if (enabled) {
+      const isClean = variant === "clean";
+      el("sampleBannerTitle").textContent = isClean
+        ? "Clean Sample active (Expected: PASS)"
+        : "Exception Demo active (10k Faults)";
+      el("sampleBannerSub").textContent = isClean
+        ? "ledger_clean.csv vs bank_clean.csv"
+        : "ledger_sample.csv vs bank_sample.csv";
+    }
   }
 
-  async function loadSamplePresetAndConfig() {
+  async function loadSamplePresetAndConfig(autoEnableSample = false, variant = "clean") {
     try {
       const resp = await fetch("/api/sample-config");
       const data = await resp.json();
@@ -276,8 +290,8 @@
       if (data.config_parsed) {
         populateBuilderFromParsed(data.config_parsed);
       }
-      if (data.sample_available) {
-        setSampleMode(true);
+      if (autoEnableSample && (variant === "clean" ? data.clean_sample_available : data.sample_available)) {
+        setSampleMode(true, variant);
       }
     } catch (err) {
       showError(`Failed to load default configuration: ${err.message}`);
@@ -299,6 +313,7 @@
 
     const form = new FormData();
     form.append("use_sample", state.useSample ? "true" : "false");
+    form.append("sample_variant", state.sampleVariant);
     if (!state.useSample) {
       form.append("source_file", state.sourceFile);
       form.append("target_file", state.targetFile);
@@ -342,6 +357,20 @@
     badge.textContent = run.overall_status;
     badge.className = `status-pill status-${run.overall_status.toLowerCase()}`;
     el("exitCodeBadge").textContent = `EXIT ${run.exit_code}`;
+    const csBanner = (run.charts && run.charts.controls_summary) || {};
+    if (run.overall_status === "PASS") {
+      el("bannerHeading").textContent = "All Controls Passed";
+      el("bannerExplanation").textContent =
+        "Zero discrepancies detected — datasets reconcile cleanly within tolerance.";
+    } else if (run.overall_status === "WARNING") {
+      el("bannerHeading").textContent = "Completed with Warnings";
+      el("bannerExplanation").textContent =
+        "All critical controls passed; advisory or threshold-band warnings were logged.";
+    } else {
+      el("bannerHeading").textContent = "Reconciliation Completed — Exceptions Flagged";
+      el("bannerExplanation").textContent =
+        `${csBanner.critical_fail || 1} critical control(s) flagged data discrepancies in the input files (tool executed normally).`;
+    }
     el("bannerMeta").textContent =
       `Run ID: ${run.run_id} | ${run.inputs.source_name} vs ${run.inputs.target_name} | ` +
       `${run.elapsed_seconds.toFixed(2)}s | Peak ${run.peak_memory_mb.toFixed(1)} MB`;
@@ -495,6 +524,7 @@
     state.activeTab = tabName;
     state.rootCauseFilter = rootCause;
     state.searchText = searchVal;
+    state.page = 1;
     el("tableSearchInput").value = searchVal;
 
     el("exceptionTabs").querySelectorAll(".tab-btn").forEach((btn) => {
@@ -506,7 +536,7 @@
 
     renderExplorerTable();
     const explorer = el("exceptionTabs").closest(".card");
-    if (explorer) explorer.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (explorer) explorer.scrollIntoView({ behavior: "auto", block: "start" });
   }
 
   function renderDashboardCharts(run) {
@@ -681,7 +711,7 @@
 
       const peakDay = daily.reduce((best, cur) => (cur.matched_count > best.matched_count ? cur : best), daily[0]);
       el("dailyVolumeChartBox").innerHTML = `
-        <svg class="trend-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="none">
+        <svg class="trend-svg" viewBox="0 0 ${svgW} ${svgH}" preserveAspectRatio="xMidYMid meet">
           <line x1="${padL}" y1="${padT + plotH}" x2="${svgW - padR}" y2="${padT + plotH}" stroke="#e2e8f0" stroke-width="1" />
           ${bars}
           <text x="${padL}" y="${svgH - 5}" font-size="10" fill="#64748b">${escapeHtml(daily[0].date)}</text>
@@ -776,10 +806,12 @@
     }
 
     const cols = preview.columns || [];
+    const pager = el("explorerPagination");
     if (!cols.length) {
       el("explorerHead").innerHTML = "";
       el("explorerBody").innerHTML =
         `<tr><td class="muted" style="padding:20px;">No records or preview omitted.</td></tr>`;
+      pager.innerHTML = "";
       return;
     }
 
@@ -795,10 +827,17 @@
     if (!rows.length) {
       el("explorerBody").innerHTML =
         `<tr><td colspan="${cols.length}" class="muted" style="padding:20px;text-align:center;">No matching rows in preview.</td></tr>`;
+      pager.innerHTML = `<span>0 rows</span>`;
       return;
     }
 
-    el("explorerBody").innerHTML = rows
+    const totalFiltered = rows.length;
+    const totalPages = Math.max(1, Math.ceil(totalFiltered / state.pageSize));
+    if (state.page > totalPages) state.page = totalPages;
+    const startIdx = (state.page - 1) * state.pageSize;
+    const pageRows = rows.slice(startIdx, startIdx + state.pageSize);
+
+    el("explorerBody").innerHTML = pageRows
       .map((row) => {
         const tds = cols.map((c) => {
           const val = row[c];
@@ -813,6 +852,20 @@
         return `<tr>${tds.join("")}</tr>`;
       })
       .join("");
+
+    pager.innerHTML = `
+      <span>Showing ${fmtInt(startIdx + 1)}–${fmtInt(startIdx + pageRows.length)} of ${fmtInt(totalFiltered)} preview rows</span>
+      <div class="pagination-btns">
+        <button id="btnPrevPage" class="btn btn-secondary btn-sm" type="button" ${state.page <= 1 ? "disabled" : ""}>Prev</button>
+        <span class="mono">Page ${state.page} / ${totalPages}</span>
+        <button id="btnNextPage" class="btn btn-secondary btn-sm" type="button" ${state.page >= totalPages ? "disabled" : ""}>Next</button>
+      </div>`;
+    el("btnPrevPage").addEventListener("click", () => {
+      if (state.page > 1) { state.page -= 1; renderExplorerTable(); }
+    });
+    el("btnNextPage").addEventListener("click", () => {
+      if (state.page < totalPages) { state.page += 1; renderExplorerTable(); }
+    });
   }
 
   async function refreshHistoryList() {
@@ -874,18 +927,20 @@
     });
 
     el("btnUseSample").addEventListener("click", () => {
-      setSampleMode(true);
+      setSampleMode(true, "exceptions");
       inspectHeaders("source");
     });
     el("btnClearSample").addEventListener("click", () => setSampleMode(false));
 
-    const runSampleNow = async () => {
-      await loadSamplePresetAndConfig();
-      setSampleMode(true);
+    const runPreset = async (variant) => {
+      await loadSamplePresetAndConfig(true, variant);
+      setSampleMode(true, variant);
       await executeReconciliation();
     };
-    el("btnTopSample").addEventListener("click", runSampleNow);
-    el("btnHeroSample").addEventListener("click", runSampleNow);
+    el("btnTopClean").addEventListener("click", () => runPreset("clean"));
+    el("btnHeroClean").addEventListener("click", () => runPreset("clean"));
+    el("btnTopSample").addEventListener("click", () => runPreset("exceptions"));
+    el("btnHeroSample").addEventListener("click", () => runPreset("exceptions"));
     el("btnRunRecon").addEventListener("click", executeReconciliation);
 
     el("exceptionTabs").querySelectorAll(".tab-btn").forEach((btn) => {
@@ -893,6 +948,7 @@
         el("exceptionTabs").querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.activeTab = btn.dataset.tab;
+        state.page = 1;
         renderExplorerTable();
       });
     });
@@ -902,13 +958,20 @@
         el("rootCauseFilterGroup").querySelectorAll(".seg-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         state.rootCauseFilter = btn.dataset.rc;
+        state.page = 1;
         renderExplorerTable();
       });
     });
 
+    let searchTimer = null;
     el("tableSearchInput").addEventListener("input", (e) => {
-      state.searchText = e.target.value;
-      renderExplorerTable();
+      clearTimeout(searchTimer);
+      const val = e.target.value;
+      searchTimer = setTimeout(() => {
+        state.searchText = val;
+        state.page = 1;
+        renderExplorerTable();
+      }, 120);
     });
 
     el("btnCsvMenu").addEventListener("click", (e) => {
@@ -924,7 +987,7 @@
     el("btnCloseDrawer").addEventListener("click", () => el("historyDrawer").classList.add("hidden"));
     el("drawerBackdrop").addEventListener("click", () => el("historyDrawer").classList.add("hidden"));
 
-    loadSamplePresetAndConfig();
+    loadSamplePresetAndConfig(false, "clean");
     refreshHistoryList();
   }
 

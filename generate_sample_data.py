@@ -179,10 +179,15 @@ def generate_datasets(
             ),
         }
 
-    suffix = "1m" if num_rows >= 1_000_000 else "sample"
+    suffix = "1m" if num_rows >= 1_000_000 else ("sample" if inject_issues else "clean")
     source_path = out_path / f"ledger_{suffix}.csv"
     target_path = out_path / f"bank_{suffix}.csv"
     manifest_path: Path | None = None
+
+    if not inject_issues:
+        # Match formatting variations cleanly while keeping all 8 controls PASSing
+        ledger_df["ledger_amount"] = ledger_df["ledger_amount"].map(lambda v: f"{v:.2f}")
+        bank_df["statement_amount"] = bank_df["statement_amount"].map(lambda v: f"{v:.2f}")
 
     ledger_df.to_csv(source_path, index=False)
     bank_df.to_csv(target_path, index=False)
@@ -213,6 +218,11 @@ def main() -> None:
         action="store_true",
         help="Generate 1,000,000-row benchmark datasets with injected exceptions.",
     )
+    parser.add_argument(
+        "--clean",
+        action="store_true",
+        help="Also generate clean matching sample datasets (ledger_clean.csv / bank_clean.csv).",
+    )
     args = parser.parse_args()
 
     rows = 1_000_000 if args.benchmark else args.rows
@@ -224,6 +234,10 @@ def main() -> None:
     print(f"  Target  : {tgt}")
     if manifest:
         print(f"  Manifest: {manifest}")
+    if args.clean and not args.benchmark:
+        c_src, c_tgt, _ = generate_datasets(args.output_dir, num_rows=rows, inject_issues=False)
+        print(f"  Clean Source: {c_src}")
+        print(f"  Clean Target: {c_tgt}")
 
 
 if __name__ == "__main__":

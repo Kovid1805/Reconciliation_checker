@@ -37,8 +37,8 @@ SAMPLE_DIR = PROJECT_ROOT / "data" / "sample"
 EXAMPLE_CONFIG_PATH = PROJECT_ROOT / "config.example.yaml"
 
 ALLOWED_EXTENSIONS = {".csv", ".xlsx", ".xlsm"}
-PREVIEW_LIMIT = 500
-MATCHED_PREVIEW_LIMIT = 200
+PREVIEW_LIMIT = 250
+MATCHED_PREVIEW_LIMIT = 100
 
 
 def _sanitize_json_value(val: Any) -> Any:
@@ -372,11 +372,7 @@ def _build_run_response(
             "missing_in_source": _df_to_preview(result.missing_in_source),
             "duplicates": _df_to_preview(result.duplicates),
             "data_quality": _df_to_preview(result.data_quality),
-            "matched": (
-                _df_to_preview(result.matched, limit=MATCHED_PREVIEW_LIMIT)
-                if include_matched
-                else {"columns": [], "rows": [], "total_rows": len(result.matched), "truncated": True}
-            ),
+            "matched": _df_to_preview(result.matched, limit=MATCHED_PREVIEW_LIMIT),
         },
         "include_matched": include_matched,
         "output_hashes": output_hashes,
@@ -417,16 +413,21 @@ def create_app(
     def health() -> dict[str, Any]:
         src_sample = resolved_sample_dir / "ledger_sample.csv"
         tgt_sample = resolved_sample_dir / "bank_sample.csv"
+        src_clean = resolved_sample_dir / "ledger_clean.csv"
+        tgt_clean = resolved_sample_dir / "bank_clean.csv"
         return {
             "status": "ok",
             "version": __version__,
             "sample_available": src_sample.exists() and tgt_sample.exists(),
+            "clean_sample_available": src_clean.exists() and tgt_clean.exists(),
         }
 
     @app.get("/api/sample-config")
     def get_sample_config() -> dict[str, Any]:
         src_sample = resolved_sample_dir / "ledger_sample.csv"
         tgt_sample = resolved_sample_dir / "bank_sample.csv"
+        src_clean = resolved_sample_dir / "ledger_clean.csv"
+        tgt_clean = resolved_sample_dir / "bank_clean.csv"
         yaml_text = (
             resolved_example_cfg.read_text(encoding="utf-8")
             if resolved_example_cfg.exists()
@@ -437,6 +438,7 @@ def create_app(
             "config_yaml": yaml_text,
             "config_parsed": parsed,
             "sample_available": src_sample.exists() and tgt_sample.exists(),
+            "clean_sample_available": src_clean.exists() and tgt_clean.exists(),
             "source_sample_name": src_sample.name,
             "target_sample_name": tgt_sample.name,
         }
@@ -446,10 +448,12 @@ def create_app(
         source_file: UploadFile | None = File(default=None),
         target_file: UploadFile | None = File(default=None),
         use_sample: bool = Form(default=False),
+        sample_variant: str = Form(default="exceptions"),
     ) -> dict[str, Any]:
         if use_sample:
-            src_path = resolved_sample_dir / "ledger_sample.csv"
-            tgt_path = resolved_sample_dir / "bank_sample.csv"
+            suffix_name = "clean" if sample_variant == "clean" else "sample"
+            src_path = resolved_sample_dir / f"ledger_{suffix_name}.csv"
+            tgt_path = resolved_sample_dir / f"bank_{suffix_name}.csv"
             if not src_path.exists() or not tgt_path.exists():
                 raise HTTPException(status_code=404, detail="Sample datasets not generated yet.")
             return {
@@ -485,6 +489,7 @@ def create_app(
         source_file: UploadFile | None = File(default=None),
         target_file: UploadFile | None = File(default=None),
         use_sample: bool = Form(default=False),
+        sample_variant: str = Form(default="exceptions"),
         config_yaml: str = Form(default=""),
         tolerance: str | None = Form(default=None),
         expected_source_sha256: str | None = Form(default=None),
@@ -527,12 +532,13 @@ def create_app(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         if use_sample:
-            src_sample = resolved_sample_dir / "ledger_sample.csv"
-            tgt_sample = resolved_sample_dir / "bank_sample.csv"
+            suffix_name = "clean" if sample_variant == "clean" else "sample"
+            src_sample = resolved_sample_dir / f"ledger_{suffix_name}.csv"
+            tgt_sample = resolved_sample_dir / f"bank_{suffix_name}.csv"
             if not src_sample.exists() or not tgt_sample.exists():
                 raise HTTPException(
                     status_code=404,
-                    detail="Sample datasets not found in data/sample/. Run generate_sample_data.py first.",
+                    detail=f"Sample datasets ({src_sample.name}) not found in data/sample/. Run generate_sample_data.py --clean first.",
                 )
             source_path = inputs_dir / src_sample.name
             target_path = inputs_dir / tgt_sample.name
