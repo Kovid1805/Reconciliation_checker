@@ -5,6 +5,8 @@
   const DEFAULT_CRITICAL = new Set(["C2", "C3", "C4", "C6", "C7", "C8"]);
 
   const state = {
+    staticMode: false,
+    browserHistory: [],
     useSample: false,
     sampleVariant: "clean",
     sourceFile: null,
@@ -213,6 +215,33 @@
   }
 
   async function inspectHeaders(side) {
+    if (state.staticMode) {
+      try {
+        let text = "";
+        if (state.useSample) {
+          const fname = state.sampleVariant === "clean" ? "ledger_clean.csv" : "ledger_sample.csv";
+          const tgtName = state.sampleVariant === "clean" ? "bank_clean.csv" : "bank_sample.csv";
+          const [sr, tr] = await Promise.all([
+            fetch(`static/sample_data/${fname}`),
+            fetch(`static/sample_data/${tgtName}`),
+          ]);
+          if (sr.ok) renderColumnChips("sourceColsPreview", window.ReconBrowser.parseCsv((await sr.text()).split(/\r?\n/)[0]).headers);
+          if (tr.ok) renderColumnChips("targetColsPreview", window.ReconBrowser.parseCsv((await tr.text()).split(/\r?\n/)[0]).headers);
+        } else {
+          const file = side === "source" ? state.sourceFile : state.targetFile;
+          if (file && file.name.toLowerCase().endsWith(".csv")) {
+            text = await file.slice(0, 16384).text();
+            const firstLine = text.split(/\r?\n/)[0] || "";
+            const cols = window.ReconBrowser.parseCsv(firstLine).headers;
+            renderColumnChips(side === "source" ? "sourceColsPreview" : "targetColsPreview", cols);
+          }
+        }
+      } catch (_) {
+        // Ignore static header inspection error
+      }
+      return;
+    }
+
     const form = new FormData();
     if (state.useSample) {
       form.append("use_sample", "true");
@@ -222,7 +251,7 @@
       if (side === "target" && state.targetFile) form.append("target_file", state.targetFile);
     }
     try {
-      const resp = await fetch("/api/inspect-headers", { method: "POST", body: form });
+      const resp = await fetch("api/inspect-headers", { method: "POST", body: form });
       if (!resp.ok) return;
       const data = await resp.json();
       if (data.source_columns) renderColumnChips("sourceColsPreview", data.source_columns);
@@ -279,9 +308,38 @@
     }
   }
 
+  async function detectRuntimeMode() {
+    try {
+      const resp = await fetch("api/health", { cache: "no-store" });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.status === "ok") {
+          state.staticMode = false;
+          el("runtimeModeBadge").classList.add("hidden");
+          return;
+        }
+      }
+    } catch (_) {
+      // Fall back to static browser mode
+    }
+    state.staticMode = true;
+    el("runtimeModeBadge").classList.remove("hidden");
+  }
+
   async function loadSamplePresetAndConfig(autoEnableSample = false, variant = "clean") {
     try {
-      const resp = await fetch("/api/sample-config");
+      if (state.staticMode) {
+        const resp = await fetch("static/sample_data/config.example.yaml");
+        if (!resp.ok) throw new Error("Missing static sample config");
+        const yamlText = await resp.text();
+        state.baseYamlTemplate = yamlText;
+        el("cfgYamlEditor").value = yamlText;
+        populateBuilderFromParsed(window.ReconBrowser.parseYamlConfig(yamlText));
+        if (autoEnableSample) setSampleMode(true, variant);
+        return;
+      }
+
+      const resp = await fetch("api/sample-config");
       const data = await resp.json();
       state.baseYamlTemplate = data.config_yaml || "";
       if (state.baseYamlTemplate) {
@@ -311,19 +369,9 @@
       el("cfgYamlEditor").value = yamlText;
     }
 
-    const form = new FormData();
-    form.append("use_sample", state.useSample ? "true" : "false");
-    form.append("sample_variant", state.sampleVariant);
-    if (!state.useSample) {
-      form.append("source_file", state.sourceFile);
-      form.append("target_file", state.targetFile);
-    }
-    form.append("config_yaml", yamlText);
     const tolVal = el("cfgTolerance").value.trim();
-    if (tolVal !== "") form.append("tolerance", tolVal);
     const expSha = el("expectedShaInput").value.trim();
-    if (expSha) form.append("expected_source_sha256", expSha);
-    form.append("no_matched_sheet", el("noMatchedCheck").checked ? "true" : "false");
+    const noMatched = el("noMatchedCheck").checked;
 
     const btn = el("btnRunRecon");
     btn.disabled = true;
@@ -331,10 +379,69 @@
     el("runBtnLabel").textContent = "Reconciling...";
 
     try {
-      const resp = await fetch("/api/reconcile", { method: "POST", body: form });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.detail || `Server returned ${resp.status}`);
+      let data;
+      if (state.staticMode) {
+        let sourceText = "";
+        let targetText = "";
+        let sourceName = "";
+        let targetName = "";
+        if (state.useSample) {
+          const isClean = state.sampleVariant === "clean";
+          sourceName = isClean ? "ledger_clean.csv" : "ledger_sample.csv";
+          targetName = isClean ? "bank_clean.csv" : "bank_sample.csv";
+          const [sr, tr] = await Promise.all([
+            fetch(`static/sample_data/${sourceName}`),
+            fetch(`static/sample_data/${targetName}`),
+          ]);
+          if (!sr.ok || !tr.ok) throw new Error("Sample CSV assets failed to load.");
+          sourceText = await sr.text();
+          targetText = await tr.text();
+        } else {
+          if (
+            !state.sourceFile.name.toLowerCase().endsWith(".csv") ||
+            !state.targetFile.name.toLowerCase().endsWith(".csv")
+          ) {
+            throw new Error(
+              "GitHub Pages static mode supports .csv files in-browser. For .xlsx files, run the local Python server."
+            );
+          }
+          sourceName = state.sourceFile.name;
+          targetName = state.targetFile.name;
+          [sourceText, targetText] = await Promise.all([
+            state.sourceFile.text(),
+            state.targetFile.text(),
+          ]);
+        }
+        data = await window.ReconBrowser.runReconciliationInBrowser({
+          sourceText,
+          targetText,
+          sourceName,
+          targetName,
+          configYaml: yamlText,
+          toleranceOverride: tolVal !== "" ? parseFloat(tolVal) : null,
+          expectedSourceSha256: expSha || null,
+          includeMatched: !noMatched,
+        });
+        state.browserHistory.unshift(data);
+        if (state.browserHistory.length > 20) state.browserHistory.pop();
+      } else {
+        const form = new FormData();
+        form.append("use_sample", state.useSample ? "true" : "false");
+        form.append("sample_variant", state.sampleVariant);
+        if (!state.useSample) {
+          form.append("source_file", state.sourceFile);
+          form.append("target_file", state.targetFile);
+        }
+        form.append("config_yaml", yamlText);
+        if (tolVal !== "") form.append("tolerance", tolVal);
+        if (expSha) form.append("expected_source_sha256", expSha);
+        form.append("no_matched_sheet", noMatched ? "true" : "false");
+
+        const resp = await fetch("api/reconcile", { method: "POST", body: form });
+        data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data.detail || `Server returned ${resp.status}`);
+        }
       }
       renderRunResults(data);
       refreshHistoryList();
@@ -376,7 +483,13 @@
       `${run.elapsed_seconds.toFixed(2)}s | Peak ${run.peak_memory_mb.toFixed(1)} MB`;
 
     // Downloads
-    el("dlExcelBtn").href = run.downloads["reconciliation_report.xlsx"] || "#";
+    const excelBtn = el("dlExcelBtn");
+    if (run.downloads["reconciliation_report.xlsx"]) {
+      excelBtn.href = run.downloads["reconciliation_report.xlsx"];
+      excelBtn.classList.remove("hidden");
+    } else {
+      excelBtn.classList.add("hidden");
+    }
     el("dlAuditBtn").href = run.downloads["recon_audit.log"] || "#";
     const csvMenu = el("csvMenuList");
     csvMenu.innerHTML = Object.entries(run.downloads)
@@ -870,9 +983,22 @@
 
   async function refreshHistoryList() {
     try {
-      const resp = await fetch("/api/runs");
-      if (!resp.ok) return;
-      const runs = await resp.json();
+      let runs = [];
+      if (state.staticMode) {
+        runs = state.browserHistory.map((r) => ({
+          run_id: r.run_id,
+          overall_status: r.overall_status,
+          source_name: r.inputs.source_name,
+          target_name: r.inputs.target_name,
+          elapsed_seconds: r.elapsed_seconds,
+          source_rows: r.source_summary.raw_row_count,
+          target_rows: r.target_summary.raw_row_count,
+        }));
+      } else {
+        const resp = await fetch("api/runs");
+        if (!resp.ok) return;
+        runs = await resp.json();
+      }
       el("historyCount").textContent = runs.length;
       el("historyList").innerHTML = runs.length
         ? runs
@@ -892,7 +1018,15 @@
 
       el("historyList").querySelectorAll(".history-item").forEach((card) => {
         card.addEventListener("click", async () => {
-          const respRun = await fetch(`/api/runs/${card.dataset.runId}`);
+          if (state.staticMode) {
+            const found = state.browserHistory.find((item) => item.run_id === card.dataset.runId);
+            if (found) {
+              renderRunResults(found);
+              el("historyDrawer").classList.add("hidden");
+            }
+            return;
+          }
+          const respRun = await fetch(`api/runs/${card.dataset.runId}`);
           if (respRun.ok) {
             renderRunResults(await respRun.json());
             el("historyDrawer").classList.add("hidden");
@@ -904,7 +1038,7 @@
     }
   }
 
-  function init() {
+  async function init() {
     renderCriticalButtons();
     setupDropzone("sourceDropzone", "sourceFileInput", "source");
     setupDropzone("targetDropzone", "targetFileInput", "target");
@@ -987,9 +1121,10 @@
     el("btnCloseDrawer").addEventListener("click", () => el("historyDrawer").classList.add("hidden"));
     el("drawerBackdrop").addEventListener("click", () => el("historyDrawer").classList.add("hidden"));
 
-    loadSamplePresetAndConfig(false, "clean");
+    await detectRuntimeMode();
+    await loadSamplePresetAndConfig(false, "clean");
     refreshHistoryList();
   }
 
-  document.addEventListener("DOMContentLoaded", init);
+  document.addEventListener("DOMContentLoaded", () => { init(); });
 })();

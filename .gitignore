@@ -10,3 +10,4 @@ reports/
 *.egg-info/
 dist/
 build/
+site/

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Reconciliation Checker — Audit &amp; Controls Workbench</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4ed8'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-weight='700' font-size='14' fill='white'%3ERC%3C/text%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="static/styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -16,6 +16,7 @@
         <span class="brand-subtitle">Audit Controls &amp; Variance Workbench</span>
       </div>
       <span id="versionBadge" class="pill pill-muted">v1.0.0</span>
+      <span id="runtimeModeBadge" class="pill pill-muted hidden">Static Browser Mode</span>
     </div>
     <div class="topbar-actions">
       <button id="btnTopClean" class="btn btn-secondary btn-sm" type="button">
@@ -405,6 +406,7 @@
     </div>
   </div>
 
-  <script src="/static/app.js"></script>
+  <script src="static/recon_browser.js"></script>
+  <script src="static/app.js"></script>
 </body>
 </html>
