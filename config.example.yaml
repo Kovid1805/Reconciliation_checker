@@ -1,0 +1,51 @@
+# Reconciliation Checker Example Configuration
+# Canonical key columns (after column_mappings are applied)
+keys:
+  - transaction_id
+  - date
+
+# Amount column names in each file (pre-mapping or identical canonical name)
+amount_column:
+  source: ledger_amount
+  target: statement_amount
+
+# Optional date column in each file (pre-mapping or identical canonical name)
+date_column:
+  source: txn_date
+  target: posting_date
+
+# Allowed absolute difference between matched amounts (default: 0.01)
+tolerance: 0.01
+
+# Case standardization for key columns: upper | lower | preserve
+case_mode: upper
+
+# Numeric formatting separators
+decimal_separator: "."
+thousands_separator: ","
+
+# Chunk size for reading large CSV files (>= 20 MB)
+chunk_size: 250000
+
+# Optional WARNING bands (percentage 0..100). If unset/null, any >0 exception fails C6/C7.
+# max_unmatched_pct: 1.0
+# max_mismatch_pct: 1.0
+
+# Map raw column names from source/target into canonical column names
+column_mappings:
+  source:
+    txn_id: transaction_id
+    txn_date: date
+  target:
+    bank_ref: transaction_id
+    posting_date: date
+
+# Controls required to pass for an overall PASS status (exit code 0).
+# C1 (record count) and C5 (duplicate keys) are non-critical/advisory by default.
+critical_controls:
+  - C2
+  - C3
+  - C4
+  - C6
+  - C7
+  - C8
