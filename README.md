@@ -45,7 +45,7 @@ pip install -e ".[dev]"
 
 ### Run Web Dashboard UI
 
-**Live GitHub Pages Demo (Static Browser Mode)**: https://kovid1805.github.io/Reconciliation-/
+**Live GitHub Pages Demo (Static Browser Mode)**: https://kovid1805.github.io/Recon_checker/
 
 Launch the local FastAPI web workbench:
 
